@@ -1,0 +1,11 @@
+[Unit]
+Description=Monthly China divisions refresh
+
+[Timer]
+# 按服务器系统时区；错过的计划在恢复运行后补跑。
+OnCalendar=*-*-15 03:00:00
+Persistent=true
+Unit=china-divisions-refresh.service
+
+[Install]
+WantedBy=timers.target

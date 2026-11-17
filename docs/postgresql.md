@@ -122,6 +122,8 @@ npm run dev
 
 ## 5. API 与数据模型
 
+标准的直接下级、完整路径、分页搜索及分批下载接口见 [API 文档](api.md) 和 [OpenAPI](openapi.json)。下表的数据分片契约继续供现有页面使用。
+
 | 接口 | 用途 |
 | --- | --- |
 | `GET /api/health` | 检查数据库和当前版本 |
@@ -160,10 +162,10 @@ python -m backend.manage --config /绝对路径/import.ini refresh
 python -m backend.manage --config /绝对路径/import.ini refresh --skip-fetch
 ```
 
-数据库导入失败时网站继续读原数据库版本，文件加工结果可能已经更新；修复问题后可再次 `export-sql` / `import-sql`。状态面板显示的是导入时附带的任务状态，不实时展示尚未导入数据库的抓取进度。
+数据库导入失败时网站继续读原数据库版本，文件加工结果可能已经更新；修复问题后可再次 `export-sql` / `import-sql`。状态面板合并当前版本与维护任务阶段，轮询间隔为 60 秒。维护记录和脱敏日志位于 `data/runtime/`。
 新版本导入不删除旧数据库版本，已打开页面可以继续浏览和导出。数据库历史版本的保留与文件快照独立管理，本次不自动删除数据库历史。
 
-旧 `scripts/schedule.py` 安装的 cron 仅调用文件刷新脚本，**不会发布数据库版本**；有旧调度任务时先查看并移除本项目旧任务，再用操作系统调度以上 `backend.manage refresh` 命令。不要同时运行两套调度。
+定时任务使用 `python -m backend.manage --config /绝对路径/import.ini schedule install --dry-run` 预览，再去掉 `--dry-run` 安装。该入口只替换本项目标记块，保留其他 cron。服务器也可使用配套 systemd timer，两种调度方式选择一种。
 
 迁移电脑需携带：
 
@@ -184,6 +186,6 @@ npm run check
 ```
 
 后端集成测试必须显式指定专用测试库配置：`DIVISIONS_TEST_CONFIG=/绝对路径/test.ini python -B -m unittest discover -s tests -p test_backend.py -v`。
-测试库名必须以 `_test` 结尾，且已导入本项目 SQL；集成测试会重复导入数据并验证冲突回滚，请勿指向生产数据库。
+测试库名必须以 `_test` 结尾，测试会自动生成并导入小规模五级数据；备份恢复测试需要测试账号有 CREATEDB 权限。集成测试会写入专用测试库并创建、删除随机恢复测试库，请勿指向实际业务数据库。
 
-当前未替换原服务器的 Nginx、systemd 或 CI 配置。上线时用服务管理器托管 `python -m backend.server --config ...`，由反向代理提供 HTTPS；迁移前先在目标环境完成健康检查和页面验收。
+GitHub Actions 已包含独立 PostgreSQL 与上述集成测试。环境检查、服务启动停止、任务记录、备份恢复和服务器配置示例见 [部署与数据维护](operations.md)。模板不会自动安装到本机系统；上线前在目标环境完成健康检查和页面验收。

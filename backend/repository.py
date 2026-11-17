@@ -97,7 +97,7 @@ class Repository:
         lookup = {(level, code): node(payload) for level, code, payload in ancestors}
         return [{"node": node(item[0]), "path": [lookup[(level, code)] for level, code in enumerate(item[1], 1)]} for item in matches]
 
-    def search(self, query, province, level, history):
+    def search_filter(self, query, province, level, history):
         if not 2 <= len(query) <= 100:
             raise ApiError(400, "请输入 2 至 100 个字或数字")
         if level not in range(6):
@@ -119,8 +119,12 @@ class Repository:
             params.append(level)
         if not history:
             where.append("NOT legacy_path")
+        return " AND ".join(where), params
+
+    def search(self, query, province, level, history):
+        where, params = self.search_filter(query, province, level, history)
         matches = self.db.execute(
-            "SELECT payload,lineage,count(*) OVER() FROM divisions.regions WHERE " + " AND ".join(where) +
+            "SELECT payload,lineage,count(*) OVER() FROM divisions.regions WHERE " + where +
             ' ORDER BY code COLLATE "C",level LIMIT 200', params,
         ).fetchall()
         return {"hits": self.paths(matches), "total": matches[0][2] if matches else 0,

@@ -1,0 +1,844 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "中国行政区划标准查询 API",
+    "version": "1.0.0",
+    "description": "只读 API。所有新接口拒绝未知参数和重复参数；区划代码必须与层级一起使用。分页按代码 C 排序再按层级排序；固定 version 后可跨请求保持一致。"
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "paths": {
+    "/api/regions": {
+      "get": {
+        "operationId": "listRegions",
+        "summary": "列出省级或指定父级的直接下级",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "description": "固定数据版本；省略时使用当前版本。后续请求请复用响应中的 datasetVersion。",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            }
+          },
+          {
+            "name": "history",
+            "in": "query",
+            "required": false,
+            "description": "1 包含历史补层；0 排除历史补层及其全部后代。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ],
+              "default": "1"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "页号，从 1 开始；page 与 pageSize 产生的偏移不能超过 1000000。",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "description": "每页数量。",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20
+            }
+          },
+          {
+            "name": "parentLevel",
+            "in": "query",
+            "required": false,
+            "description": "与 parentCode 同时提供；省略二者则查询省级。",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            }
+          },
+          {
+            "name": "parentCode",
+            "in": "query",
+            "required": false,
+            "description": "父级代码，与 parentLevel 一起定位父级。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Children"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数、数据版本或服务状态错误；错误信息不包含数据库连接详情。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求参数、数据版本或服务状态错误；错误信息不包含数据库连接详情。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求参数、数据版本或服务状态错误；错误信息不包含数据库连接详情。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/path": {
+      "get": {
+        "operationId": "getRegionPath",
+        "summary": "查询节点及完整五级路径",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "description": "固定数据版本；省略时使用当前版本。后续请求请复用响应中的 datasetVersion。",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            }
+          },
+          {
+            "name": "history",
+            "in": "query",
+            "required": false,
+            "description": "1 包含历史补层；0 排除历史补层及其全部后代。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ],
+              "default": "1"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": true,
+            "description": "显式指定层级，避免同码虚拟容器歧义。",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "description": "12 位区划代码；资料暂缺只允许用于 level=1。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Path"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数、数据版本或服务状态错误；错误信息不包含数据库连接详情。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求参数、数据版本或服务状态错误；错误信息不包含数据库连接详情。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求参数、数据版本或服务状态错误；错误信息不包含数据库连接详情。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/search": {
+      "get": {
+        "operationId": "searchRegions",
+        "summary": "按名称子串或代码前缀分页搜索",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "description": "固定数据版本；省略时使用当前版本。后续请求请复用响应中的 datasetVersion。",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            }
+          },
+          {
+            "name": "history",
+            "in": "query",
+            "required": false,
+            "description": "1 包含历史补层；0 排除历史补层及其全部后代。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ],
+              "default": "1"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "页号，从 1 开始；page 与 pageSize 产生的偏移不能超过 1000000。",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "description": "每页数量。",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "2 至 100 个字或数字；百分号和下划线按字面量匹配。",
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "province",
+            "in": "query",
+            "required": false,
+            "description": "可选省级代码。",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "description": "0 为全部层级。",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Search"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数、数据版本或服务状态错误；错误信息不包含数据库连接详情。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求参数、数据版本或服务状态错误；错误信息不包含数据库连接详情。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求参数、数据版本或服务状态错误；错误信息不包含数据库连接详情。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/regions/export": {
+      "get": {
+        "operationId": "exportRegions",
+        "summary": "下载区域自身及所有下级",
+        "description": "按数据库快照分批生成；准备完成后发送 Content-Length。JSON 保留元数据和 rows；CSV 含 UTF-8 BOM 和公式防护；NDJSON 首行为元数据，其余为记录。每实例同时最多 2 个下载任务。",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "description": "固定数据版本；省略时使用当前版本。后续请求请复用响应中的 datasetVersion。",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{24}$"
+            }
+          },
+          {
+            "name": "history",
+            "in": "query",
+            "required": false,
+            "description": "1 包含历史补层；0 排除历史补层及其全部后代。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ],
+              "default": "1"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": true,
+            "description": "显式指定层级，避免同码虚拟容器歧义。",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "description": "12 位区划代码；资料暂缺只允许用于 level=1。",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "下载格式。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "csv",
+                "ndjson"
+              ],
+              "default": "json"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "完整下载文件",
+            "headers": {
+              "X-Dataset-Version": {
+                "description": "导出使用的数据版本",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Export-Count": {
+                "description": "导出记录总数，不包含仅用于构建路径的额外祖先",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Content-Disposition": {
+                "description": "attachment 与 ASCII 文件名",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "完整文件字节数",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Export"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数、数据版本或服务状态错误；错误信息不包含数据库连接详情。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求参数、数据版本或服务状态错误；错误信息不包含数据库连接详情。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "导出并发已满；Retry-After 为建议重试秒数。",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求参数、数据版本或服务状态错误；错误信息不包含数据库连接详情。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Version": {
+        "type": "object",
+        "required": [
+          "datasetVersion",
+          "generatedAt"
+        ],
+        "properties": {
+          "datasetVersion": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{24}$"
+          },
+          "generatedAt": {
+            "type": "string",
+            "description": "原始数据生成时间，不代表来源截止日期。"
+          }
+        }
+      },
+      "Region": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "level",
+          "parentCode",
+          "legacy",
+          "virtual"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "parentCode": {
+            "type": "string"
+          },
+          "legacy": {
+            "type": "boolean"
+          },
+          "virtual": {
+            "type": "boolean"
+          },
+          "carriedOver": {
+            "type": "boolean"
+          },
+          "carriedAsOf": {
+            "type": "string"
+          },
+          "patchId": {
+            "type": "string"
+          },
+          "patchSource": {
+            "type": "string"
+          },
+          "effectiveDate": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      },
+      "Hit": {
+        "type": "object",
+        "required": [
+          "node",
+          "path"
+        ],
+        "properties": {
+          "node": {
+            "$ref": "#/components/schemas/Region"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Region"
+            },
+            "minItems": 1,
+            "maxItems": 5
+          }
+        }
+      },
+      "Pagination": {
+        "type": "object",
+        "required": [
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasMore"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "totalPages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Children": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Version"
+          },
+          {
+            "$ref": "#/components/schemas/Pagination"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items",
+              "parent"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Region"
+                }
+              },
+              "parent": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Region"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "Search": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Version"
+          },
+          {
+            "$ref": "#/components/schemas/Pagination"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Hit"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Path": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Version"
+          },
+          {
+            "$ref": "#/components/schemas/Hit"
+          },
+          {
+            "type": "object",
+            "required": [
+              "historical"
+            ],
+            "properties": {
+              "historical": {
+                "type": "boolean",
+                "description": "整条父级路径是否包含历史补层。"
+              }
+            }
+          }
+        ]
+      },
+      "ExportRow": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "level",
+          "parentCode",
+          "address",
+          "source",
+          "asOf",
+          "status",
+          "legacy",
+          "virtual",
+          "carriedOver"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "level": {
+            "type": "integer"
+          },
+          "parentCode": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "asOf": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "legacy": {
+            "type": "boolean"
+          },
+          "virtual": {
+            "type": "boolean"
+          },
+          "carriedOver": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true
+      },
+      "Export": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Version"
+          },
+          {
+            "type": "object",
+            "required": [
+              "exportedAt",
+              "scope",
+              "showLegacy",
+              "count",
+              "rows"
+            ],
+            "properties": {
+              "exportedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "scope": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "name",
+                    "level"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              },
+              "showLegacy": {
+                "type": "boolean"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ExportRow"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

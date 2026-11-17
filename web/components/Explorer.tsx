@@ -246,6 +246,7 @@ export default function Explorer() {
       </div>
 
       <footer className="data-footer">
+        <a className="admin-entry" href="/admin/">维护后台</a>
         {meta ? (
           <>
             <p><span className="footer-tag">4 + 1 数据口径</span>前四级与村级采用不同来源及截止日期，村级保留 2023 年历史快照。</p>

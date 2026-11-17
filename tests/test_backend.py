@@ -65,13 +65,21 @@ class PostgresTests(unittest.TestCase):
         if not cls.config["postgres"]["dbname"].endswith("_test"):
             raise ValueError("只允许在名称以 _test 结尾的隔离库运行")
         cls.connect = staticmethod(lambda: psycopg.connect(**connection_options(cls.config)))
+        from backend_fixture import build_fixture
+        cls.fixture = tempfile.TemporaryDirectory(prefix="divisions-db-fixture-")
+        cls.addClassCleanup(cls.fixture.cleanup)
+        source = Path(cls.fixture.name) / "source"
+        build_fixture(source)
+        cls.seed = Path(cls.fixture.name) / "data.sql"
+        generate_sql(source, cls.seed)
+        import_sql(cls.config, cls.seed)
 
     def test_all_levels_match_metadata(self):
         with self.connect() as db:
             repo = Repository(db)
             counts = dict(db.execute("SELECT level,count(*) FROM divisions.regions WHERE version=%s AND NOT (payload @> '{\"legacy\":true}' OR payload @> '{\"virtual\":true}') GROUP BY level", (repo.version,)).fetchall())
             for level in range(1, 6):
-                self.assertEqual(counts[level], repo.meta["levels"][str(level)]["count"])
+                self.assertEqual(counts.get(level, 0), repo.meta["levels"][str(level)]["count"])
 
     def test_switching_current_does_not_change_pinned_version(self):
         import psycopg
@@ -161,7 +169,7 @@ class PostgresTests(unittest.TestCase):
                     thread.join(timeout=5)
 
     def test_reimport_is_idempotent_and_conflicts_preserve_current(self):
-        import_sql(self.config, ROOT / "database/data.sql")
+        import_sql(self.config, self.seed)
         with self.connect() as db:
             repo = Repository(db)
             count = db.execute("SELECT count(*) FROM divisions.regions WHERE version=%s", (repo.version,)).fetchone()[0]
@@ -170,7 +178,7 @@ class PostgresTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as task_dir:
             path = Path(task_dir) / "conflict.sql"
             # 用流式复制构造同版本不同校验和，禁止覆盖现有不可变版本。
-            with (ROOT / "database/data.sql").open() as source, path.open("w") as out:
+            with self.seed.open() as source, path.open("w") as out:
                 for line in source:
                     if "AND checksum <> '" in line:
                         line = line.replace("AND checksum <> '", "AND checksum <> 'conflict-")

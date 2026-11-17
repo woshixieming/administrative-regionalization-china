@@ -1,0 +1,14 @@
+[Unit]
+Description=Refresh China divisions database
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=divisions
+WorkingDirectory=/srv/china-divisions
+ExecStart=/srv/china-divisions/.venv/bin/python -u -m backend.manage --config /etc/china-divisions/import.ini refresh
+TimeoutStartSec=2h
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true

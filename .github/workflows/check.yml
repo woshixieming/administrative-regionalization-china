@@ -5,6 +5,20 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: divisions_ci_test
+          POSTGRES_USER: divisions_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - "127.0.0.1:5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U divisions_test -d divisions_ci_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,9 +30,23 @@ jobs:
         with:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y rsync
+      - run: python3 -m pip install -r backend/requirements.txt
+      - name: Configure isolated PostgreSQL tests
+        run: |
+          python3 - <<'PY'
+          import configparser
+          from pathlib import Path
+          config = configparser.ConfigParser(interpolation=None)
+          config.read('config/backend.example.ini')
+          config['postgres'].update(dbname='divisions_ci_test', user='divisions_test')
+          with Path('/tmp/divisions-ci.ini').open('w') as stream:
+              config.write(stream)
+          PY
       - run: npm ci
         working-directory: web
       - run: bash -n scripts/refresh.sh scripts/deploy.sh
       - run: python3 -B -m unittest discover -s tests -v
+        env:
+          DIVISIONS_TEST_CONFIG: /tmp/divisions-ci.ini
       - run: npm run lint && npm run typecheck && npm test && npm run build
         working-directory: web

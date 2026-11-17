@@ -1,0 +1,21 @@
+# 替换 divisions 用户、/srv/china-divisions 和 /etc/china-divisions/backend.ini 后安装。
+[Unit]
+Description=China divisions PostgreSQL API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=divisions
+WorkingDirectory=/srv/china-divisions
+ExecStart=/srv/china-divisions/.venv/bin/python -u -m backend.server --config /etc/china-divisions/backend.ini
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

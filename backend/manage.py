@@ -1,9 +1,8 @@
 """生成独立 SQL、导入 PostgreSQL，或刷新后发布数据库版本。"""
 import argparse
+import json
 import csv
 import hashlib
-import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -64,10 +63,19 @@ def generate_sql(source, output):
     return count
 
 
-def import_sql(config, path):
+def import_sql(config, path, progress=None):
     import psycopg
     from .config import connection_options
     try:
+        manifest_path = Path(path).with_suffix(".manifest.json")
+        if manifest_path.exists():
+            manifest = read_json(manifest_path)
+            digest = hashlib.sha256()
+            with Path(path).open("rb") as source:
+                while block := source.read(1024 * 1024):
+                    digest.update(block)
+            if manifest.get("format") != "china-divisions-sql-v1" or manifest.get("sqlSha256") != digest.hexdigest():
+                raise ValueError("SQL 文件与清单不一致")
         # 读取本项目生成的单一 COPY 文件；不把 200+ MiB SQL 一次性装进内存。
         with Path(path).open(encoding="utf-8", newline="") as stream:
             if stream.readline() != "\\set ON_ERROR_STOP on\n":
@@ -82,25 +90,35 @@ def import_sql(config, path):
                 raise ValueError("SQL 缺少 COPY 数据段")
             options = connection_options(config)
             # 导入包含建索引和全量 COPY，不能沿用查询接口的 30 秒限制。
-            options["options"] = "-c statement_timeout=0"
+            options["options"] = "-c statement_timeout=0 -c lock_timeout=10000"
             with psycopg.connect(**options, autocommit=True) as connection:
                 connection.execute("".join(prefix))
+                processed = 0
                 with connection.cursor().copy(copy_command) as copy:
                     for line in stream:
                         if line == "\\.\n":
                             break
                         copy.write(line.encode("utf-8"))
+                        processed += 1
+                        if progress and processed % 10000 == 0:
+                            progress("import", processedRows=processed)
                     else:
                         raise ValueError("SQL 数据段不完整")
                 suffix = stream.read()
                 if "COMMIT;" not in suffix:
                     raise ValueError("SQL 缺少事务提交")
+                if progress:
+                    progress("validate", processedRows=processed)
                 connection.execute(suffix)
-    except Exception:
-        raise RuntimeError("SQL 导入失败，请检查连接、权限及文件完整性；未提交的事务自动回滚") from None
+    except Exception as error:
+        failure = RuntimeError("SQL 导入失败，请检查连接、权限及文件完整性；未提交的事务自动回滚")
+        failure.sqlstate = getattr(error, "sqlstate", None)
+        raise failure from None
 
 
 def main():
+    from .operations import task_status
+    from .maintenance import execute
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -111,28 +129,80 @@ def main():
     restore.add_argument("--file", type=Path, default=ROOT / "database/data.sql")
     refresh = commands.add_parser("refresh", help="刷新文件数据，校验后导入 PostgreSQL")
     refresh.add_argument("--skip-fetch", action="store_true")
+    doctor = commands.add_parser("doctor", help="只读检查环境、配置、数据库和端口")
+    doctor.add_argument("--maintenance", action="store_true", help="同时检查刷新工具和写入权限")
+    service = commands.add_parser("service", help="管理本地后台服务")
+    service.add_argument("action", choices=("start", "stop", "restart", "status"))
+    status = commands.add_parser("task-status", help="查看维护任务结果，不显示凭据")
+    status.add_argument("--id")
+    backup = commands.add_parser("backup", help="一致性备份本项目 schema")
+    backup.add_argument("--output", type=Path, help="指定不覆盖的 ZIP 文件路径")
+    backup.add_argument("--keep", type=int, default=3, help="保留最近几份有效的自动命名备份")
+    restore = commands.add_parser("restore", help="恢复到空的项目 schema，不覆盖已有数据")
+    restore.add_argument("--file", type=Path, required=True)
+    schedule = commands.add_parser("schedule", help="管理数据库版定时刷新")
+    schedule.add_argument("action", choices=("install", "status", "remove"))
+    schedule.add_argument("--schedule", default="0 3 15 * *")
+    schedule.add_argument("--dry-run", action="store_true")
+    admin = commands.add_parser("admin", help="维护后台迁移和账号初始化")
+    admin_commands = admin.add_subparsers(dest="action", required=True)
+    admin_commands.add_parser("migrate")
+    create = admin_commands.add_parser("create-user")
+    create.add_argument("--username", required=True)
+    create.add_argument("--display-name")
+    create.add_argument("--role", choices=("viewer", "editor", "operator", "admin"), default="admin")
+    create.add_argument("--password-stdin", action="store_true")
+    reset = admin_commands.add_parser("reset-password")
+    reset.add_argument("--username", required=True)
+    reset.add_argument("--password-stdin", action="store_true")
     args = parser.parse_args()
-    if args.command == "export-sql":
-        count = generate_sql(args.source, args.output)
-        print(f"SQL 已生成：{args.output}；{count} 条区划记录")
-    elif args.command == "import-sql":
-        import_sql(load_config(args.config), args.file)
-        print("数据库导入完成，当前版本已切换")
+    if args.command == "admin":
+        from .admin_cli import run
+        run(load_config(args.config), args)
+    elif args.command == "doctor":
+        from .doctor import diagnose
+        checks = diagnose(args.config, args.maintenance)
+        print(json.dumps(checks, ensure_ascii=False, indent=2))
+        if not all(check["ok"] for check in checks):
+            raise SystemExit(1)
+    elif args.command == "task-status":
+        print(json.dumps(task_status(job_id=args.id), ensure_ascii=False, indent=2))
+    elif args.command == "service":
+        from . import service
+        if args.action == "restart":
+            service.stop(args.config)
+            result = service.start(args.config)
+        else:
+            result = getattr(service, args.action)(args.config)
+        print(json.dumps(result, ensure_ascii=False))
+    elif args.command == "schedule":
+        from .schedule import update
+        print(update(args.action, args.config, args.schedule, args.dry_run))
     else:
-        config = load_config(args.config)
-        command = ["bash", str(ROOT / "scripts/refresh.sh")]
-        if args.skip_fetch:
-            command.append("--skip-fetch")
-        subprocess.run(command, cwd=ROOT, env={**os.environ, "SKIP_BUILD": "1"}, check=True)
-        output = ROOT / "database/data.sql"
-        generate_sql(ROOT / "web/public/data", output)
-        import_sql(config, output)
-        print("刷新及数据库导入完成；后端无需重启，已打开页面继续使用原版本")
+        if args.command == "backup" and args.keep < 1:
+            parser.error("--keep 必须至少为 1")
+        result = execute(args, None if args.command == "export-sql" else load_config(args.config))
+        print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
+    import signal
+    from .operations import BusyError
+    from .repository import ApiError
+    def cancel(_signal, _frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, cancel)
     try:
         main()
-    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError):
+    except BusyError:
+        print("已有维护或服务管理操作运行，本次未执行。", file=sys.stderr)
+        sys.exit(3)
+    except KeyboardInterrupt:
+        print("操作已取消。", file=sys.stderr)
+        sys.exit(130)
+    except ApiError as error:
+        print(error.message, file=sys.stderr)
+        sys.exit(1)
+    except Exception:
         print("操作失败：请检查配置、源数据完整性、后端依赖及数据库权限；未输出连接凭据。", file=sys.stderr)
         sys.exit(1)

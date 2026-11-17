@@ -14,6 +14,12 @@ def load_config(path=DEFAULT_CONFIG):
         if section not in config:
             raise ValueError(f"配置缺少 [{section}]")
     server, pg = config["server"], config["postgres"]
+    if not server.get("host", "").strip() or not server.get("static_dir", "").strip():
+        raise ValueError("服务配置缺少监听地址或构建目录")
+    if pg.get("sslmode") not in ("disable", "allow", "prefer", "require", "verify-ca", "verify-full"):
+        raise ValueError("sslmode 无效")
+    if "password" not in pg:
+        raise ValueError("数据库配置缺少 password 项，可显式留空")
     for section, key, low, high in (
         (server, "port", 1, 65535), (server, "max_requests", 1, 256),
         (pg, "port", 1, 65535), (pg, "connect_timeout", 1, 60),
@@ -36,3 +42,12 @@ def connection_options(config):
     return {**{key: pg[key] for key in ("host", "port", "dbname", "user", "password", "sslmode", "connect_timeout")},
             "application_name": "china-divisions",
             "options": f"-c statement_timeout={pg.getint('statement_timeout_ms')}"}
+
+
+def database_key(config):
+    import hashlib
+    import json
+    pg = config["postgres"]
+    # 运行和维护账号共享同一目标标识，不把账号或密码写入任务记录。
+    value = [pg["host"], pg.getint("port"), pg["dbname"]]
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()[:24]

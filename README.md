@@ -21,7 +21,7 @@
 - **数据维护**：Python / Bash 管线负责抓取、构建、校验和数据库发布；浏览器不连接数据库，也不直接读取数据目录中的 JSON 文件。
 
 生产环境只需运行 Python 后端和 PostgreSQL；Node.js / npm 用于安装前端依赖、开发和构建。
-详细参数、账号权限及迁移步骤见 [PostgreSQL 使用说明](docs/postgresql.md)。
+标准查询接口见 [API 文档](docs/api.md) 和 [OpenAPI](docs/openapi.json)。详细参数、账号权限及迁移步骤见 [PostgreSQL 使用说明](docs/postgresql.md)。服务管理、备份恢复和定时更新见 [部署与数据维护](docs/operations.md)，分阶段计划见 [开发路线](docs/roadmap.md)。维护入口为 `/admin/`，初始化与角色说明见 [维护后台](docs/admin.md)。
 
 ## 功能
 
@@ -139,7 +139,7 @@ python -m backend.manage import-sql
 python -m backend.manage import-sql --file /绝对路径/data.sql
 ```
 
-SQL 包含建表、索引、全国区划及版本报告。Python 导入命令直接读取配置和 SQL，不需要 psql 客户端；若使用 psql，可执行 `psql -X -v ON_ERROR_STOP=1 -d china_divisions -f database/data.sql`，连接参数按实际账号设置。SQL 使用 `COPY FROM STDIN`，导入工具须支持相应数据段。
+SQL 包含建表、索引、全国区划及版本报告。`export-sql` 还会生成同名 `.manifest.json`，记录数据版本、数量和 SQL SHA-256；存在清单时，导入会先验证文件摘要。Python 导入命令直接读取配置和 SQL，不需要 psql 客户端；若使用 psql，可执行 `psql -X -v ON_ERROR_STOP=1 -d china_divisions -f database/data.sql`，连接参数按实际账号设置。SQL 使用 `COPY FROM STDIN`，导入工具须支持相应数据段。
 
 如果已有完整的 `web/public/data/`，可以先生成 SQL 再导入：
 
@@ -207,9 +207,9 @@ python -m backend.manage --config /绝对路径/import.ini refresh --skip-fetch
 - 数据库导入失败时，服务继续使用原数据库版本；文件加工结果可能已经更新，可修复问题后重新生成并导入 SQL。
 - 数据更新无需重启后端或重新构建页面；修改前端代码后需要重新执行 `npm run build`。
 - 数据库保留已导入的历史版本，已打开页面继续使用原版本。数据库历史版本和文件快照分别管理。
-- 页面状态面板显示导入时附带的公开任务状态，不实时展示尚未导入的抓取进度；私有维护日志位于 `data/logs/`。
+- 页面状态面板合并数据库版本信息与当前维护任务阶段；任务记录和脱敏日志位于 `data/runtime/`，文件抓取日志位于 `data/logs/`。页面每 60 秒轮询状态。
 
-如需定期更新，通过操作系统调度器运行 `backend.manage refresh`，指定项目工作目录、虚拟环境中的 Python 和导入账号配置文件。
+如需定期更新，使用 `backend.manage --config /绝对路径/import.ini schedule install --dry-run` 预览，再通过同一命令去掉 `--dry-run` 安装数据库刷新任务。也可使用配套 systemd timer；两种调度方式选择一种。详情见 [定时更新](docs/operations.md#定时更新)。
 
 ### 人工修订
 
@@ -229,6 +229,20 @@ python -m backend.manage --config /绝对路径/import.ini refresh --skip-fetch
 
 只有审核通过且到达生效日期的修订才会应用，目标乡级必须已存在。原始冻结 CSV 不被修改；公开台账与导出保留修订依据，修订记录位于 `data/patches/`，应纳入版本管理。拒绝审核使用 `--decision rejected`，已审核记录的纠错通过新增修订完成。
 
+## 维护后台
+
+后台提供版本管理、维护任务、修订创建审核、账号权限和操作审计，默认关闭且没有内置密码。
+新增独立的 `divisions_admin` schema；公开查询接口保持原有契约。
+
+```bash
+# 使用项目维护 / 迁移连接显式初始化，不在服务启动时自动执行
+.venv/bin/python -m backend.manage --config config/maintenance.ini admin migrate
+.venv/bin/python -m backend.manage --config config/maintenance.ini admin create-user --username admin
+```
+
+密码由终端无回显输入。按 [维护后台说明](docs/admin.md) 配置维护连接与 `[admin]` 后重启，再访问 `/admin/`。
+内置只读查看、修订编辑、维护操作和系统管理员四类角色；所有写入在后端重新校验权限，修订禁止自审，状态变更在对话框确认。
+
 ## 数据库与 API
 
 所有业务表位于 `divisions` schema：
@@ -244,6 +258,11 @@ python -m backend.manage --config /绝对路径/import.ini refresh --skip-fetch
 
 | 接口 | 用途 |
 | --- | --- |
+| `GET /api/regions` | 分页列出省级或指定父级的直接下级 |
+| `GET /api/regions/path?level=3&code=110101000000` | 节点及完整路径 |
+| `GET /api/regions/search?q=东城&page=1&pageSize=20` | 服务端分页搜索，支持超过 200 条的匹配 |
+| `GET /api/regions/export?level=3&code=110101000000&format=csv` | 按批次生成 JSON / CSV / NDJSON 下载文件 |
+| `GET /api/openapi.json` | OpenAPI 3.1 接口文档 |
 | `GET /api/health` | 检查数据库与当前版本 |
 | `GET /api/data/meta.json` | 当前版本元数据 |
 | `GET /api/data/v/{version}/provinces.json` | 指定版本省列表 |
@@ -256,15 +275,17 @@ python -m backend.manage --config /绝对路径/import.ini refresh --skip-fetch
 | `GET /api/status` | 当前导入版本附带的公开状态 |
 | `GET /api/data/v/{version}/changes/summary.json` | 版本变化摘要 |
 
-接口响应均来自数据库；路径中的 `.json` 是响应格式约定。错误以非 200 状态码和 `error` 字段返回。API 仅提供只读查询，数据写入通过受控的导入和修订流程完成。
+区划查询与导出响应来自数据库；接口文档为本地维护的契约文件，路径中的 `.json` 是响应格式约定。错误以非 200 状态码和 `error` 字段返回。公开区划 API 仅提供只读查询；维护写入通过受权限控制的 `/api/admin/*` 接口及导入、修订流程完成。标准接口返回数据版本并支持分页；现有 `/api/data/...`、`/api/search` 和 `/api/export` 保持兼容，页面现有搜索仍展示前 200 条。大区域可直接使用标准下载接口，详见 [API 文档](docs/api.md)。
 
 ## 目录结构
 
 ```text
-backend/                   Python 后端、配置读取、数据库查询和导入工具
+backend/                   Python 后端、查询、维护命令及后台认证 / 审计
 config/backend.example.ini 参数配置示例
 config/backend.ini         本机真实配置，不纳入 Git
-database/schema.sql        表结构与索引
+database/schema.sql        区划表结构与索引
+database/admin.sql         维护后台独立迁移
+config/admin.example.ini   后台启用参数示例
 database/permissions.sql   运行账号的只读授权
 database/data.sql          全量导入 SQL，不纳入 Git
 docs/postgresql.md         安装、权限和迁移的详细说明
@@ -284,6 +305,21 @@ tests/                     前端逻辑、维护流程和 PostgreSQL 测试
 ```
 
 ## 部署与迁移
+
+常用管理命令：
+
+```bash
+.venv/bin/python -m backend.manage doctor
+.venv/bin/python -m backend.manage service start
+.venv/bin/python -m backend.manage service status
+.venv/bin/python -m backend.manage service stop
+.venv/bin/python -m backend.manage task-status
+.venv/bin/python -m backend.manage --config /绝对路径/import.ini backup
+.venv/bin/python -m backend.manage --config /绝对路径/restore.ini restore --file /备份目录/backup.zip
+```
+
+恢复只允许目标项目 schema 为空，备份包含同一事务快照下的全部项目表和文件摘要。默认保留最近 3 份有效的自动命名备份。
+查询服务和定期刷新服务的 systemd / Nginx 示例位于 `deploy/postgresql*.example`，安装步骤见 [部署与数据维护](docs/operations.md)。
 
 部署时由服务管理器托管 `python -m backend.server --config /绝对路径/backend.ini`，将工作目录设为项目根目录，并使用虚拟环境中的 Python。对外访问可由 Nginx 等反向代理将页面和 `/api/` 请求统一转发到后端，并在入口配置 HTTPS。
 
@@ -313,4 +349,4 @@ DIVISIONS_TEST_CONFIG=/绝对路径/test.ini python -B -m unittest discover -s t
 ```
 
 测试库名必须以 `_test` 结尾；集成测试会重复导入并验证冲突回滚，只能指向隔离测试库。
-项目的 [GitHub Actions](.github/workflows/check.yml) 在 push / pull request 时执行维护脚本、Python 离线回归和前端检查，数据库集成验证按上述方式单独运行。
+项目的 [GitHub Actions](.github/workflows/check.yml) 在 push / pull request 时启动独立 PostgreSQL、生成小规模五级测试数据，执行数据库集成测试、维护脚本回归和前端检查。无需全国 SQL 文件或实际数据库凭据。
